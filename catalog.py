@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
+from ordered import ordering_indexes, recommendation, search_documents
 
 API = "https://api.tvmaze.com"
 WIDTH = 256
@@ -312,6 +313,10 @@ def build(state, output, keep_previous=False):
             atom(path, data)
         return {"sha256": digest, "bytes": len(data)}
 
+    today = datetime.now(timezone.utc).date().isoformat()
+    definitions = json.loads(Path(__file__).with_name("platforms.json").read_text(encoding="utf-8"))
+    recommended = sorted(state["shows"].values(), key=lambda show: (-recommendation(show, today), show["core"][0]))
+    ranks = {show["core"][0]: index for index, show in enumerate(recommended)}
     parts, prefixes = defaultdict(list), defaultdict(list)
     for key, show in state["shows"].items():
         row = show["core"]
@@ -362,6 +367,14 @@ def build(state, output, keep_previous=False):
     }
     # Keep rare network names in the per-partition directory. Store large title indexes separately.
     title_directory = {}
+    search_directory = {}
+    search_small, search_count = {}, 0
+    def flush_search():
+        if search_small:
+            ref = asset(search_small)
+            for key in search_small:
+                search_directory[key] = [ref]
+            search_small.clear()
     small, count = {}, 0
     def title_asset(entries):
         ids = sorted({row[0] for values in entries.values() for row in values})
@@ -384,22 +397,42 @@ def build(state, output, keep_previous=False):
                 count = 0
             small[prefix] = index_rows
             count += len(index_rows)
+        for key, documents in search_documents(prefix, index_rows, ranks, state["shows"]).items():
+            if len(documents) > 1000:
+                search_directory[key] = [asset(documents[offset:offset + 3000])
+                                         for offset in range(0, len(documents), 3000)]
+                continue
+            if search_count + len(documents) > 1000:
+                flush_search()
+                search_count = 0
+            search_small[key] = documents
+            search_count += len(documents)
     flush_small()
+    flush_search()
     # Prefix references are loaded independently from the startup manifest.
     title_groups = defaultdict(dict)
     for prefix, refs in title_directory.items():
         title_groups[hashlib.sha256(prefix[0].encode("utf-8")).hexdigest()[:2]][prefix] = refs
     title = {key: asset(value) for key, value in title_groups.items()}
+    search_groups = defaultdict(dict)
+    for prefix, refs in search_directory.items():
+        search_groups[hashlib.sha256(prefix[0].encode("utf-8")).hexdigest()[:2]][prefix] = refs
     by_rank = sorted(state["shows"].values(), key=lambda s: (-priority(s), s["core"][0]))
-    today = datetime.now(timezone.utc).date().isoformat()
     recent = sorted((s for s in by_rank if s["core"][2] and s["core"][2] <= today),
                     key=lambda s: s["core"][2], reverse=True)
     starter = asset({"featured": [s["core"] for s in by_rank[:24]],
                      "recent": [s["core"] for s in recent[:24]]})
     body = {"schema": 1, "attribution": ATTRIBUTION, "width": WIDTH, "starter": starter,
             "directory": asset(directory), "title": title,
+            "browse": ordering_indexes(recommended, today, asset, words, definitions),
+            "orderedStarter": asset({"featured": [s["core"] for s in recommended[:24]],
+                                     "recent": [s["core"] for s in recent[:24]]}),
+            "search": {key: asset(value) for key, value in search_groups.items()},
+            "premiereOrder": asset([show["core"][0] for show in recommended
+                                    if state["pilots"].get(str(show["core"][0]), {}).get("record")]),
             "coverage": {"indexComplete": state["complete"], "shows": len(by_rank),
-                         "premieres": sum(part[10] for part in descriptors), "runtimes": sum(part[11] for part in descriptors)}}
+                         "premieres": sum(part[10] for part in descriptors), "runtimes": sum(part[11] for part in descriptors),
+                         "checked": len(state["shows"].keys() & state["pilots"].keys())}}
     manifest = {**body, "version": hashlib.sha256(payload(body)).hexdigest(),
                 "generatedAt": datetime.now(timezone.utc).isoformat()}
     active = output / "manifest.json"

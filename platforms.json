@@ -1,0 +1,11 @@
+{
+  "apple": { "title": "Apple TV", "names": ["Apple TV+", "Apple TV"], "maze": ["Apple TV+"], "channels": ["web-channel:310"] },
+  "netflix": { "title": "Netflix", "names": ["Netflix"], "maze": ["Netflix"], "channels": ["web-channel:1"] },
+  "prime": { "title": "Prime Video", "names": ["Amazon", "Amazon Prime Video"], "maze": ["Prime Video", "Amazon Prime Video", "Amazon"], "channels": ["web-channel:3"] },
+  "disney": { "title": "Disney+", "names": ["Disney+"], "maze": ["Disney+"], "channels": ["web-channel:287"] },
+  "hbo": { "title": "HBO Max", "names": ["HBO", "HBO Max", "Max"], "maze": ["HBO", "HBO Max"], "channels": ["network:8", "web-channel:329"] },
+  "hulu": { "title": "Hulu", "names": ["Hulu"], "maze": ["Hulu"], "channels": ["web-channel:2"] },
+  "paramount": { "title": "Paramount+", "names": ["Paramount+", "CBS All Access"], "maze": ["Paramount+", "CBS All Access"], "channels": ["web-channel:107"] },
+  "peacock": { "title": "Peacock", "names": ["Peacock"], "maze": ["Peacock"], "channels": ["web-channel:347"] },
+  "mgm": { "title": "MGM+", "names": ["MGM+", "Epix"], "maze": ["MGM+", "Epix"], "channels": ["network:253", "web-channel:503"] }
+}
