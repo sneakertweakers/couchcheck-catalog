@@ -1,0 +1,19 @@
+# CouchCheck public TVmaze catalog
+
+Copy only this directory into the proposed public `sneakertweakers/couchcheck-catalog` repository. It contains the catalog generator, fixture tests and static-only deployment configuration, plus no private CouchCheck app code. TVmaze data and adapted public snapshots are attributed to [TVmaze](https://www.tvmaze.com/api) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The generator converts source fields into compact browse and search records and verifies regular first episodes. Posters remain linked to TVmaze. Trakt ranks stay in the CouchCheck client.
+
+## Local
+
+Run the fixture tests with `python -m unittest discover -p "test_*.py"`. The generator is Python 3.10+ with no external packages. Use a disposable directory for state and dist. `build` requires a checkpoint containing a complete index. The tests exercise generation without network access.
+
+The manifest links a small starter and a content-addressed partition directory. Each directory entry maps a stable 256-ID range to core, premiere and optional synopsis files, plus genre, original channel, release-date and runtime pruning information. The title index maps normalized Unicode word prefixes to bounded pages. The iOS client checks each asset's length and SHA-256 before using it. Unchanged hashes serve as incremental downloads. A verified new starter and directory activate the manifest together, and the previous version's referenced files remain in the next deploy.
+
+## After owner approval
+
+1. Create the separate public repository and import these files only. Use its standard GitHub Linux runner and one free Cloudflare Workers Static Assets project named `couchcheck-catalog` on the account's provided `workers.dev` subdomain. Confirm the account is on Workers Free. The config has static assets only and no script, paid binding, custom domain or database.
+2. Run **Public TVmaze catalog** with **index**, 600 requests and **bootstrap** enabled. It fills ID pages to the first terminal 404 and automatically queues successive backfill runs while uncatalogued premieres remain. Each run makes at most 3,600 calls and stops on provider failure. Two public release assets alternate as gzip-protected rolling checkpoints. A bad or interrupted upload falls back to the other slot. To resume manually, rerun the appropriate stage with **bootstrap** enabled. Run **daily** for a cursor-and-updates sync and limited further backfill. The source adapter paces at 0.6 seconds between requests and backs off on provider errors.
+3. Set the target repository's `CLOUDFLARE_ACCOUNT_ID` variable and scoped `CLOUDFLARE_API_TOKEN` secret through the account's approved workflows. Set `CATALOG_PUBLISH_ENABLED=true` after review of the output. Set `CATALOG_AUTOMATION_ENABLED=true` after the first successful sync and serving check. The schedule starts one daily run, with concurrent writers serialized. These two switches default to off.
+4. Verify the deployed `manifest.json`, a spread of catalog and title pages, and active and prior version delivery. Test the catalog app bundle separately with `EXPO_PUBLIC_COUCHCHECK_CATALOG_URL=https://<verified-project>.workers.dev` in the approved export environment. The current app config accepts an HTTPS `workers.dev` origin and otherwise uses TVmaze fallback. No account token accompanies catalog requests.
+5. Inspect schedule health and manifest age. A safe rollback redeploys the last verified catalog assets or points clients back to the last compatible OTA as separately approved. Validate first useful Discover content, All Shows pagination, narrow era and network filters, offline saved pages, and repeated strict-duration Tonight suggestions on Build 6 before release.
+
+Local state files and generated artifacts stay outside the portable repository's tracked paths.
