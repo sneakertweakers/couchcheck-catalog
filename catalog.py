@@ -349,6 +349,17 @@ def build(state, output, keep_previous=False):
                             len(rows), sum(bool(record and record[2]) for _, record in pilots),
                             len(minutes), max(priority(show) for _, show in indexed), genre_coverage])
     descriptors.sort(key=lambda part: (-part[12], part[0]))
+    # Use one vocabulary for the directory. The full index repeats thousands of
+    # original channels across partitions, which can exceed a single mobile file.
+    genres = sorted({genre for part in descriptors for genre in part[4]})
+    channels = sorted({channel for part in descriptors for channel in part[5]})
+    genre_ids = {value: index for index, value in enumerate(genres)}
+    channel_ids = {value: index for index, value in enumerate(channels)}
+    directory = {
+        "genres": genres, "networks": channels,
+        "parts": [[*part[:4], [genre_ids[g] for g in part[4]], [channel_ids[n] for n in part[5]], *part[6:13],
+                   [[genre_ids[g], *counts] for g, counts in sorted(part[13].items())]] for part in descriptors],
+    }
     # Keep rare network names in the per-partition directory. Store large title indexes separately.
     title_directory = {}
     small, count = {}, 0
@@ -386,7 +397,7 @@ def build(state, output, keep_previous=False):
     starter = asset({"featured": [s["core"] for s in by_rank[:24]],
                      "recent": [s["core"] for s in recent[:24]]})
     body = {"schema": 1, "attribution": ATTRIBUTION, "width": WIDTH, "starter": starter,
-            "directory": asset(descriptors), "title": title,
+            "directory": asset(directory), "title": title,
             "coverage": {"indexComplete": state["complete"], "shows": len(by_rank),
                          "premieres": sum(part[10] for part in descriptors), "runtimes": sum(part[11] for part in descriptors)}}
     manifest = {**body, "version": hashlib.sha256(payload(body)).hexdigest(),
