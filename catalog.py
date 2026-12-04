@@ -26,6 +26,7 @@ ATTRIBUTION = {
     "changes": "Selected fields, normalized summaries and verified premiere records by CouchCheck.",
 }
 TYPES_AS_GENRES = {"Reality", "Documentary", "Animation"}
+RETRYABLE_SERVER_ERRORS = (500, 502, 503, 504)
 
 
 def payload(value):
@@ -87,9 +88,10 @@ class TVmaze:
                         raise ValueError("Unexpected provider response size")
                     return json.loads(gzip.decompress(data) if res.headers.get("Content-Encoding") == "gzip" else data)
             except HTTPError as exc:
+                exc.close()
                 if exc.code == 404:
                     return None
-                if exc.code not in (429, 500, 502, 503, 504) or attempt == 3:
+                if exc.code not in (429, *RETRYABLE_SERVER_ERRORS) or attempt == 3:
                     raise
                 retry = exc.headers.get("Retry-After", "")
                 if retry.isdigit() and int(retry) > 90:
@@ -259,6 +261,7 @@ def backfill(state, get, checkpoint, now, limit):
     by_id = iter(sorted(due, key=lambda k: (k in state["pilots"], int(k))))
     preferred = iter(k for group in zip_longest_columns(grouped.values()) for k in group)
     used = set()
+    deferred = consecutive_failures = 0
     for index in range(min(limit, len(due))):
         order = by_id if (index + state["cycle"]) % 4 == 3 else preferred
         key = next((k for k in order if k not in used), None)
@@ -266,7 +269,19 @@ def backfill(state, get, checkpoint, now, limit):
             key = next((k for k in by_id if k not in used), None)
         if key is None:
             break
-        raw = get(f"/shows/{key}/episodebynumber?season=1&number=1")
+        used.add(key)
+        try:
+            raw = get(f"/shows/{key}/episodebynumber?season=1&number=1")
+        except (URLError, TimeoutError) as error:
+            if isinstance(error, HTTPError) and error.code not in RETRYABLE_SERVER_ERRORS:
+                raise
+            deferred += 1
+            consecutive_failures += 1
+            if consecutive_failures >= 3:
+                print("Stopped after three consecutive premiere lookup failures.")
+                raise
+            continue
+        consecutive_failures = 0
         pilot = None
         if raw and numeric(raw.get("id")) and raw.get("season") == 1 and raw.get("number") == 1 and raw.get("type") == "regular":
             stamp = text(raw.get("airstamp"))
@@ -280,11 +295,12 @@ def backfill(state, get, checkpoint, now, limit):
                      numeric(raw.get("runtime")), text(raw.get("airtime"))]
         due = now + (180 if pilot and (pilot[2] or pilot[3]) and pilot[4] else 21) * 86400
         state["pilots"][key] = {"record": pilot, "due": due}
-        used.add(key)
         if index % 25 == 24:
             checkpoint()
     state["cycle"] += 1
     checkpoint()
+    if deferred:
+        print(f"Deferred {deferred} failed premiere lookups for a later run.")
 
 
 def zip_longest_columns(groups):

@@ -78,5 +78,12 @@ jobs:
           if grep -q 'indexComplete=False' <<< "$state"; then
             gh workflow run catalog.yml --ref main -f mode=index -F requests=600 -F bootstrap=true
           elif grep -Eq 'premierePending=[1-9][0-9]*$' <<< "$state"; then
+            if [[ "$CATALOG_MODE" == backfill ]]; then
+              prior="$(python3 catalog.py check --state state/prior.json.gz)"
+              if (( ${state##*premierePending=} >= ${prior##*premierePending=} )); then
+                echo "No new premieres checked in this batch. Daily sync will retry pending titles."
+                exit 0
+              fi
+            fi
             gh workflow run catalog.yml --ref main -f mode=backfill -F requests=3600 -F bootstrap=true
           fi

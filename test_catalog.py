@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.error import HTTPError
 
 from catalog import BudgetReached, backfill, blank, build, ingest_changes, ingest_index, load, put, save
 
@@ -84,6 +85,50 @@ class CatalogPipelineTest(unittest.TestCase):
         self.assertIsNone(state["pilots"]["1"]["record"][4])
         self.assertIsNone(state["pilots"]["2"]["record"])
         self.assertIsNone(state["pilots"]["3"]["record"])
+
+    def test_isolated_premiere_failure_keeps_prior_record_and_retries_later(self):
+        state = blank()
+        state.update(complete=True, next=1)
+        for sid in (1, 2, 3):
+            put(state, raw(sid))
+        prior = {"due": 0, "record": [10, "First", "2010-01-01", None, 22, None]}
+        state["pilots"]["1"] = prior
+        attempts = []
+
+        def get(url):
+            sid = int(url.split("/")[2])
+            attempts.append(sid)
+            if sid in (1, 3):
+                with HTTPError(url, 500, "Provider error", {}, None) as error:
+                    raise error
+            return None
+
+        backfill(state, get, lambda: None, NOW, 3)
+        self.assertEqual(attempts, [1, 2, 3])
+        self.assertEqual(state["pilots"]["1"], prior)
+        self.assertIn("2", state["pilots"])
+        self.assertNotIn("3", state["pilots"])
+        backfill(state, lambda _: None, lambda: None, NOW, 3)
+        self.assertIn("3", state["pilots"])
+
+    def test_backfill_stops_for_rate_limit_or_repeated_provider_errors(self):
+        for status, expected_attempts in ((429, 1), (500, 3)):
+            with self.subTest(status=status):
+                state = blank()
+                state.update(complete=True, next=1)
+                for sid in range(1, 6):
+                    put(state, raw(sid))
+                attempts = []
+
+                def unavailable(url):
+                    attempts.append(url)
+                    with HTTPError(url, status, "Provider unavailable", {}, None) as error:
+                        raise error
+
+                with self.assertRaises(HTTPError):
+                    backfill(state, unavailable, lambda: None, NOW, 5)
+                self.assertEqual(len(attempts), expected_attempts)
+                self.assertEqual(state["pilots"], {})
 
     def test_daily_updates_keep_newer_metadata_and_confirm_deletions(self):
         state = blank()
